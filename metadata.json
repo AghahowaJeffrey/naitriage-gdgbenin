@@ -1,0 +1,6 @@
+{
+  "name": "NaijaHealth Triage",
+  "description": "AI-powered symptom triage assistant for low-resource settings, providing instant medical guidance and severity analysis.",
+  "requestFramePermissions": ["geolocation", "microphone"],
+  "majorCapabilities": []
+}
