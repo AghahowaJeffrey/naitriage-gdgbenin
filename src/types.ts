@@ -17,6 +17,7 @@ export interface TriageResponse {
   medications: string[];
   redFlags: string[];
   generalExplanation: string;
+  followUpQuestions: string[];
   disclaimer: string;
 }
 
@@ -26,4 +27,9 @@ export interface Clinic {
   contact?: string;
   type: string;
   distinguishingFeatures: string;
+}
+
+export interface ChatMessage {
+  role: 'user' | 'ai';
+  text: string;
 }

@@ -40,16 +40,46 @@ export async function findNearbyClinics(locationInfo: string): Promise<Clinic[]>
   }
 }
 
+export async function answerFollowUp(
+  question: string, 
+  originalSymptoms: string, 
+  triageContext: TriageResponse,
+  usePidgin: boolean = false
+): Promise<string> {
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-3-flash-preview",
+      contents: `You are answering a secondary question about a medical triage.
+      Original Symptoms: "${originalSymptoms}"
+      Previous Analysis: ${JSON.stringify(triageContext)}
+      
+      User Question: "${question}"`,
+      config: {
+        systemInstruction: `You are a professional medical assistant in Nigeria. 
+        Provide a concise, helpful, and safe answer to the user's follow-up question based on the medical triage context provided.
+        ${usePidgin ? "IMPORTANT: Respond in EXCELLENT NIGERIAN PIDGIN." : "Respond in professional English."}
+        If the question is dangerous or out of scope, politely redirect them to go to a hospital.
+        Keep answers under 100 words. Always include a short reminder that this is for information only.`,
+      }
+    });
+
+    return response.text || "I am sorry, I could not generate an answer at this time.";
+  } catch (error) {
+    console.error("Chat Error:", error);
+    return "Something went wrong. Please try again later or consult a doctor.";
+  }
+}
+
 export async function analyzeSymptoms(symptoms: string, usePidgin: boolean = false): Promise<TriageResponse> {
   try {
     const response = await ai.models.generateContent({
       model: "gemini-3-flash-preview",
       contents: `Analyze the following symptoms for a user in Nigeria: "${symptoms}". 
-      Provide a structured triage analysis including possible conditions, severity, recommended actions, medications (common in Nigeria), and red flags.`,
+      Provide a structured triage analysis including possible conditions, severity, recommended actions, medications (common in Nigeria), red flags, and 3-4 critical follow-up questions to ask the patient to better understand their condition.`,
       config: {
         systemInstruction: `You are a professional medical triage assistant focused on low-resource settings in Nigeria. 
         Provide accurate, culturally relevant, and structured medical guidance based on symptoms. 
-        ${usePidgin ? "CRITICAL: You MUST write ALL text fields (explanation, recommendedAction, generalExplanation, disclaimer, and likelihood notes) in NIGERIAN PIDGIN. Do NOT use standard English. Use common expressions like 'e fit be say', 'follow dis step', 'abeg sharp sharp', 'no delay', etc. to ensure a local person without formal education can understand perfectly." : "Use professional clinical English for all fields."}
+        ${usePidgin ? "CRITICAL: You MUST write ALL text fields (explanation, recommendedAction, generalExplanation, disclaimer, likelihood notes, and followUpQuestions) in NIGERIAN PIDGIN. Do NOT use standard English. Use common expressions like 'e fit be say', 'follow dis step', 'abeg sharp sharp', 'no delay', etc. to ensure a local person without formal education can understand perfectly." : "Use professional clinical English for all fields."}
         Always include a disclaimer that this is not a substitute for professional medical advice.`,
         responseMimeType: "application/json",
         responseSchema: {
@@ -94,12 +124,17 @@ export async function analyzeSymptoms(symptoms: string, usePidgin: boolean = fal
               type: Type.STRING,
               description: "Overall summary of the situation."
             },
+            followUpQuestions: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: "3-4 direct questions to ask the patient or for the patient to consider to clarify the severity."
+            },
             disclaimer: {
               type: Type.STRING,
               description: "Standard medical advice disclaimer."
             }
           },
-          required: ["extractedSymptoms", "possibleConditions", "severity", "recommendedAction", "generalExplanation", "disclaimer"]
+          required: ["extractedSymptoms", "possibleConditions", "severity", "recommendedAction", "generalExplanation", "followUpQuestions", "disclaimer"]
         }
       }
     });

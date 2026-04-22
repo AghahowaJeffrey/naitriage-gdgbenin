@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Activity, 
@@ -17,11 +17,12 @@ import {
   Mic,
   MicOff,
   Square,
-  Languages
+  Languages,
+  Send
 } from 'lucide-react';
-import { analyzeSymptoms, findNearbyClinics } from './triageService';
+import { analyzeSymptoms, findNearbyClinics, answerFollowUp } from './triageService';
 import { generateTriagePDF } from './pdfUtils';
-import type { TriageResponse, Clinic } from './types';
+import type { TriageResponse, Clinic, ChatMessage } from './types';
 
 // Speech Recognition Type Definitions
 declare global {
@@ -38,8 +39,36 @@ export default function App() {
   const [usePidgin, setUsePidgin] = useState(false);
   const [isSearchingClinics, setIsSearchingClinics] = useState(false);
   const [result, setResult] = useState<TriageResponse | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [isChatLoading, setIsChatLoading] = useState(false);
   const [clinics, setClinics] = useState<Clinic[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [userLocation, setUserLocation] = useState<string>('Detecting location...');
+
+  useEffect(() => {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          const { latitude, longitude } = position.coords;
+          try {
+            // Using a free reverse geocoding approach
+            const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=10`);
+            const data = await response.json();
+            const city = data.address.city || data.address.town || data.address.village || data.address.state || 'Nigeria';
+            setUserLocation(`${city}, NG`);
+          } catch (e) {
+            setUserLocation('Nigeria');
+          }
+        },
+        () => {
+          setUserLocation('Lagos, NG'); // Fallback
+        }
+      );
+    } else {
+      setUserLocation('Nigeria');
+    }
+  }, []);
 
   const startRecording = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -123,6 +152,8 @@ export default function App() {
     setIsLoading(true);
     setError(null);
     setResult(null);
+    setChatMessages([]); // Reset chat for new triage
+    setChatInput('');
 
     try {
       const data = await analyzeSymptoms(symptoms, usePidgin);
@@ -131,6 +162,25 @@ export default function App() {
       setError(err instanceof Error ? err.message : 'An unexpected error occurred');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleSendChat = async () => {
+    if (!chatInput.trim() || !result || isChatLoading) return;
+
+    const userMsg = chatInput.trim();
+    setChatInput('');
+    setChatMessages(prev => [...prev, { role: 'user', text: userMsg }]);
+    setIsChatLoading(true);
+
+    try {
+      const aiResponse = await answerFollowUp(userMsg, symptoms, result, usePidgin);
+      setChatMessages(prev => [...prev, { role: 'ai', text: aiResponse }]);
+    } catch (err) {
+      console.error("Chat error:", err);
+      setChatMessages(prev => [...prev, { role: 'ai', text: "Sorry, I couldn't process that question." }]);
+    } finally {
+      setIsChatLoading(false);
     }
   };
 
@@ -166,7 +216,7 @@ export default function App() {
             <span className="w-2 h-2 bg-emerald-500 rounded-full mr-2 animate-pulse"></span> 
             <span className="hidden sm:inline">System Active</span>
           </span>
-          <span className="px-3 py-1 bg-slate-100 rounded-full">Lagos, NG</span>
+          <span className="px-3 py-1 bg-slate-100 rounded-full">{userLocation}</span>
         </div>
       </header>
 
@@ -314,6 +364,82 @@ export default function App() {
                       <p className="text-sm text-slate-600 mt-2 leading-relaxed">
                         {result.recommendedAction}
                       </p>
+                    </div>
+
+                    {/* Follow-up Questions */}
+                    <div className="bg-emerald-50/50 p-5 rounded-xl border border-emerald-100/50">
+                      <h4 className="text-sm font-bold text-emerald-800 flex items-center gap-2">
+                        <MessageSquare className="w-4 h-4" />
+                        Next Questions (Follow-up Analysis)
+                      </h4>
+                      <div className="mt-4 space-y-3">
+                        {result.followUpQuestions.map((q, i) => (
+                          <div key={i} className="flex gap-3 items-start">
+                            <span className="flex-shrink-0 w-5 h-5 bg-emerald-600 text-white rounded-full flex items-center justify-center text-[10px] font-bold">
+                              {i + 1}
+                            </span>
+                            <p className="text-xs text-slate-700 font-medium leading-relaxed">{q}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Chat Layer */}
+                    <div className="pt-6 border-t border-slate-100">
+                      <div className="mb-4">
+                        <h4 className="text-xs font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2 mb-4">
+                          <MessageSquare className="w-3 h-3" />
+                          Chat with Assistant
+                        </h4>
+                        
+                        <div className="space-y-4 max-h-[300px] overflow-y-auto mb-4 bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                          {chatMessages.length === 0 ? (
+                            <p className="text-[10px] text-slate-400 text-center italic py-4">
+                              Got questions? Ask the assistant about these results.
+                            </p>
+                          ) : (
+                            chatMessages.map((msg, i) => (
+                              <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                                <div className={`max-w-[85%] px-3 py-2 rounded-2xl text-xs ${
+                                  msg.role === 'user' 
+                                    ? 'bg-emerald-600 text-white rounded-tr-none' 
+                                    : 'bg-white border border-slate-200 text-slate-700 rounded-tl-none'
+                                }`}>
+                                  {msg.text}
+                                </div>
+                              </div>
+                            ))
+                          )}
+                          {isChatLoading && (
+                            <div className="flex justify-start">
+                              <div className="bg-white border border-slate-200 px-3 py-2 rounded-2xl rounded-tl-none flex gap-1">
+                                <span className="w-1 h-1 bg-slate-300 rounded-full animate-bounce" />
+                                <span className="w-1 h-1 bg-slate-300 rounded-full animate-bounce [animation-delay:0.2s]" />
+                                <span className="w-1 h-1 bg-slate-300 rounded-full animate-bounce [animation-delay:0.4s]" />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex gap-2">
+                          <input 
+                            type="text" 
+                            value={chatInput}
+                            onChange={(e) => setChatInput(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && handleSendChat()}
+                            placeholder={usePidgin ? "Ask your question here..." : "Ask a follow-up question..."}
+                            className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-emerald-500 transition-all"
+                            disabled={isChatLoading}
+                          />
+                          <button 
+                            onClick={handleSendChat}
+                            disabled={isChatLoading || !chatInput.trim()}
+                            className="bg-emerald-600 text-white p-2 rounded-lg hover:bg-emerald-700 transition-all disabled:opacity-50"
+                          >
+                            <Send className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
                     </div>
 
                     {/* Red Flags Alert */}

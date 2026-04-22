@@ -56,6 +56,27 @@ export const generateTriagePDF = (result: TriageResponse) => {
   doc.text(splitAction, 20, currentY);
   currentY += (splitAction.length * 6) + 5;
 
+  // 1.5. Follow-up Questions
+  doc.setFillColor(236, 253, 245); // emerald-50
+  doc.setDrawColor(209, 250, 229); // emerald-100
+  const questionsCount = result.followUpQuestions.length;
+  const rectHeight = 10 + (questionsCount * 8);
+  doc.roundedRect(20, currentY, 170, rectHeight, 2, 2, "FD");
+  
+  doc.setTextColor(6, 78, 59); // emerald-900
+  doc.setFontSize(10);
+  doc.setFont("helvetica", "bold");
+  doc.text("Follow-up Clarifications", 25, currentY + 7);
+  
+  doc.setFontSize(9);
+  doc.setFont("helvetica", "normal");
+  result.followUpQuestions.forEach((q, i) => {
+    const splitQ = doc.splitTextToSize(`${i + 1}. ${q}`, 160);
+    doc.text(splitQ, 30, currentY + 14 + (i * 8));
+  });
+  
+  currentY += rectHeight + 10;
+
   // 2. Clinical Findings (Tables)
   autoTable(doc, {
     startY: currentY,
